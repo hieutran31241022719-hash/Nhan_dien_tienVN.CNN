@@ -1,0 +1,84 @@
+from tensorflow.keras.preprocessing.image import ImageDataGenerator
+from tensorflow.keras.models import Sequential
+from tensorflow.keras.layers import Input, Conv2D, MaxPooling2D, Flatten, Dense, Dropout
+
+
+# ================== 1. Load & Augmentation ==================
+from google.colab import drive
+drive.mount('/content/drive')
+
+# Ví dụ dataset nằm trong Drive
+data_dir = "/content/drive/MyDrive/dataset"
+
+train_datagen = ImageDataGenerator(
+    rescale=1./255,
+    validation_split=0.2,   
+    rotation_range=20,
+    zoom_range=0.2,
+    horizontal_flip=True
+)
+
+train_generator = train_datagen.flow_from_directory(
+    data_dir,
+    target_size=(64,64),
+    batch_size=32,
+    class_mode='categorical',
+    subset='training'
+)
+
+val_generator = train_datagen.flow_from_directory(
+    data_dir,
+    target_size=(64,64),
+    batch_size=32,
+    class_mode='categorical',
+    subset='validation'
+)
+
+print("📌 Classes:", train_generator.class_indices)
+NUM_CLASSES = len(train_generator.class_indices)
+
+# ================== 2. Build CNN Model ==================
+model = Sequential([
+    Input(shape=(64,64,3)),
+
+    Conv2D(32, (3,3), activation='relu', padding="same"),
+    Conv2D(32, (3,3), activation='relu', padding="same"),
+    MaxPooling2D((2,2)),
+
+    Conv2D(64, (3,3), activation='relu', padding="same"),
+    Conv2D(64, (3,3), activation='relu', padding="same"),
+    MaxPooling2D((2,2)),
+
+    Conv2D(128, (3,3), activation='relu', padding="same"),
+    Conv2D(128, (3,3), activation='relu', padding="same"),
+    MaxPooling2D((2,2)),
+
+    Flatten(),
+    Dense(256, activation='relu'),
+    Dropout(0.5),
+    Dense(NUM_CLASSES, activation='softmax')
+])
+
+model.compile(
+    optimizer='adam',
+    loss='categorical_crossentropy',
+    metrics=['accuracy']
+)
+
+model.summary()
+
+# ================== 3. Train Model ==================
+history = model.fit(
+    train_generator,
+    epochs=70,
+    validation_data=val_generator
+)
+
+# ================== 4. Save Model ==================
+model.save("money_cnn_model.h5")
+save_path = "/content/drive/MyDrive/money_models/money_cnn_model.h5"
+
+# Lưu model
+model.save(save_path)
+
+print(f"✅ Đã lưu mô hình vào: {save_path}")
