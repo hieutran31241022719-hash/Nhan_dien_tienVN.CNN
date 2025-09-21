@@ -1,0 +1,138 @@
+!pip install gTTS
+
+import gradio as gr
+import numpy as np
+from tensorflow.keras.models import load_model
+from tensorflow.keras.preprocessing import image
+from gtts import gTTS
+import tempfile
+from collections import Counter
+
+# 1. Load model
+model_path = "/content/drive/MyDrive/money_models/money_cnn_model.h5"
+model = load_model(model_path, compile=False)
+
+# 2. Class list
+class_names = ['1k','2k','5k','10k','20k','50k','100k','200k','500k']
+
+# 3. Map cách đọc 
+read_map = {
+    "1k": "một nghìn", "2k": "hai nghìn", "5k": "năm nghìn",
+    "10k": "mười nghìn", "20k": "hai mươi nghìn", "50k": "năm mươi nghìn",
+    "100k": "một trăm nghìn", "200k": "hai trăm nghìn", "500k": "năm trăm nghìn"
+}
+
+# 4. Giá trị tiền
+value_map = {"1k":1000,"2k":2000,"5k":5000,"10k":10000,"20k":20000,
+             "50k":50000,"100k":100000,"200k":200000,"500k":500000}
+
+# 5. Thông tin lịch sử
+history_info = {
+    "1k": "Phát hành: cotton 1989.\nMặt trước: Hồ Chí Minh\nMặt sau: Khai thác gỗ Tây Nguyên.",
+    "2k": "Phát hành: cotton 1989.\nMặt trước: Hồ Chí Minh\nMặt sau: Công nhân Nhà máy Dệt Nam Định.",
+    "5k": "Phát hành: cotton 1990.\nMặt trước: Hồ Chí Minh\nMặt sau: Nhà máy Thủy điện Trị An.",
+    "10k": "Phát hành: cotton <2006, polymer từ 2006.\nMặt trước: Hồ Chí Minh\nMặt sau: Mỏ dầu Bạch Hổ.",
+    "20k": "Phát hành: cotton <2006, polymer từ 2006.\nMặt trước: Hồ Chí Minh\nMặt sau: Chùa Cầu (Hội An).",
+    "50k": "Phát hành: polymer từ 2003.\nMặt trước: Hồ Chí Minh\nMặt sau: Nghênh Lương Đình – Phu Văn Lâu (Huế).",
+    "100k": "Phát hành: polymer 2004.\nMặt trước: Hồ Chí Minh\nMặt sau: Văn Miếu – Quốc Tử Giám (Hà Nội).",
+    "200k": "Phát hành: polymer từ 2006.\nMặt trước: Hồ Chí Minh\nMặt sau: Hòn Đỉnh Hương (Vịnh Hạ Long).",
+    "500k": "Phát hành: polymer từ 2003.\nMặt trước: Hồ Chí Minh\nMặt sau: Nhà sàn Bác Hồ (Nghệ An)."
+}
+
+# 6. Hàm đọc số tiền thành chữ
+def number_to_text(n):
+    trieu = n // 1_000_000
+    ngan = (n % 1_000_000) // 1000
+    text = ""
+    if trieu > 0:
+        text += f"{trieu} triệu "
+    if ngan > 0:
+        text += f"{ngan} nghìn"
+    return text.strip() if text else "không đồng"
+
+# 7. Hàm dự đoán 1 ảnh
+def predict_money(img_path):
+    img = image.load_img(img_path, target_size=(64,64))
+    x = image.img_to_array(img)
+    x = np.expand_dims(x, axis=0) / 255.0
+    preds = model.predict(x)[0]
+
+    main_class = class_names[np.argmax(preds)]
+    confidence = float(np.max(preds))
+    info = history_info.get(main_class, "Chưa có thông tin")
+
+    # HTML hiển thị
+    html = f"<div style='padding:10px; border-radius:10px; background:#f5f5f5'>"
+    html += f"<h3>💵 Mệnh giá: {main_class} ({confidence*100:.2f}%)</h3>"
+    html += f"<b>📜 Thông tin lịch sử:</b><br>{info}"
+    html += "</div>"
+
+    # Âm thanh đọc
+    text_read = f"Đây là tờ {read_map.get(main_class, main_class)} đồng"
+    tts = gTTS(text=text_read, lang="vi")
+    tmpfile = tempfile.NamedTemporaryFile(delete=False, suffix=".mp3")
+    tts.save(tmpfile.name)
+
+    return html, tmpfile.name, main_class
+
+# 8. Multi-upload 
+def predict_multi(img_paths):
+    results_text = ""
+    counts = Counter()
+    for path in img_paths:
+        img = image.load_img(path, target_size=(64,64))
+        x = image.img_to_array(img)
+        x = np.expand_dims(x, axis=0) / 255.0
+        preds = model.predict(x)[0]
+
+        main_class = class_names[np.argmax(preds)]
+        confidence = float(np.max(preds))
+        counts[main_class] += 1
+
+        results_text += f"💵 {main_class} ({confidence*100:.2f}%)<br>"
+
+    total_money = sum(value_map[c]*n for c,n in counts.items())
+
+    # Tạo bảng HTML
+    table_html = "<table border='1' style='border-collapse:collapse; text-align:center; width:100%'>"
+    table_html += "<tr><th>Mệnh giá</th><th>Số lượng</th><th>Thành tiền (VNĐ)</th></tr>"
+    for c, n in counts.items():
+        table_html += f"<tr><td>{c}</td><td>{n}</td><td>{value_map[c]*n:,}</td></tr>"
+    table_html += f"<tr><td><b>Tổng</b></td><td><b>{sum(counts.values())}</b></td><td><b>{total_money:,}</b></td></tr>"
+    table_html += "</table>"
+
+    # Giọng đọc tổng
+    total_text = f"Tổng số tiền là {number_to_text(total_money)} đồng"
+    tts = gTTS(text=total_text, lang="vi")
+    tmpfile = tempfile.NamedTemporaryFile(delete=False, suffix=".mp3")
+    tts.save(tmpfile.name)
+
+    return results_text, dict(counts), total_money, tmpfile.name, table_html
+
+# 9. Giao diện
+with gr.Blocks() as demo:
+    gr.HTML("""
+    <div style="text-align: center;">
+        <h2>NHẬN DIỆN TIỀN VIỆT NAM</h2>
+        <p></p>
+    </div>
+    """)
+
+    with gr.Tab("Ảnh đơn"):
+        inp = gr.Image(type="filepath", label="Ảnh tiền VNĐ")
+        out1 = gr.HTML(label="Kết quả dự đoán + Lịch sử")
+        out2 = gr.Audio(label="🔊 Giọng đọc", type="filepath")
+        inp.change(fn=lambda path: predict_money(path)[:2], inputs=inp, outputs=[out1, out2])
+
+    with gr.Tab("Nhiều ảnh"):
+        multi_inp = gr.File(file_types=[".jpg",".jpeg",".png"], type="filepath", file_count="multiple", label="Upload nhiều ảnh")
+        multi_out1 = gr.HTML(label="📃 Danh sách dự đoán")
+        multi_out2 = gr.JSON(label="📊 Thống kê JSON")
+        multi_out3 = gr.Number(label="💰 Tổng tiền (VNĐ)", precision=0)
+        multi_out4 = gr.Audio(label="🔊 Giọng đọc tổng", type="filepath")
+        multi_out5 = gr.HTML(label="📑 Bảng thống kê chi tiết")
+
+        multi_inp.change(fn=predict_multi, inputs=multi_inp,
+                         outputs=[multi_out1, multi_out2, multi_out3, multi_out4, multi_out5])
+
+demo.launch(share=True)
